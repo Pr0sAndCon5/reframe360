@@ -41,6 +41,7 @@ Instead of guessing yaw and pitch numbers blind, an agent calls `inspect_sphere`
 
 - **X4 support:** picks the 56-token MEI `offset_v3` string (the X4 also stores shorter offset strings, and the first match was a 16-token one), and handles non-square lens tiles (X4: 8000 x 6000 per lens) when placing lens centers. No change for square-tile cameras. Reported upstream as [#1](https://github.com/joshp123/reframe360/issues/1).
 - **Vibration-proof leveling (`world`, `follow`):** the gravity gate and estimate use a 2 Hz zero-phase low-passed IMU, so engine vibration (raw |a| of 5 to 10 g on a motorcycle mount) no longer blocks horizon correction.
+- **X4 `.insv` track order:** in dual-track `.insv` files the X4 stores calibration lens 1 in video track 0, so the tracks are swapped on read. Without this, full-res renders come out rotated and aimed wrong.
 - **IMU timing (`--imu-offset-ms`):** shifts the IMU clock against the video. Default per camera: X4 -160 ms (provisional: measured on one firmware v1.9.21 recording, where it cut frame-to-frame shake about 4.5x versus 0 ms), others 0.
 - **`--mode bike`:** the view is fixed to the vehicle, so the horizon tilts as the bike leans, like a helmet or tank camera. The mount tilt is corrected once from the mean low-passed accelerometer direction while the engine runs, and fast camera shake (sigma 0.25 s) is removed. Use `world` or `follow` when the horizon should stay level and the bike should visibly lean.
 

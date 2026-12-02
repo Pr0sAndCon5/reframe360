@@ -199,3 +199,10 @@ def test_default_imu_offset_per_camera():
 
     assert default_imu_offset_ms("Insta360 X4") == -160.0
     assert default_imu_offset_ms("Insta360 X6") == 0.0
+
+
+def test_dual_track_order_per_camera():
+    from reframe360.core import dual_track_order
+
+    assert dual_track_order("Insta360 X4") == (1, 0)
+    assert dual_track_order("Insta360 X5") == (0, 1)

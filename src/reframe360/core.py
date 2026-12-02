@@ -678,10 +678,20 @@ def inspect_clip_metadata(input_path: str) -> dict[str, Any]:
     }
 
 
-def _read_dual_track_pair(path: str, ts: float, lw: int, lh: int, ffmpeg: str):
+# Which video track holds calibration lens 0 / lens 1 in dual-track .insv files.
+# X4 (verified on firmware v1.9.21): track 0 is the lens the .lrv shows on the
+# right (calibration lens 1), so the order is swapped.
+DUAL_TRACK_ORDER = {"Insta360 X4": (1, 0)}
+
+
+def dual_track_order(camera: str) -> tuple[int, int]:
+    return DUAL_TRACK_ORDER.get(camera.strip(), (0, 1))
+
+
+def _read_dual_track_pair(path: str, ts: float, lw: int, lh: int, ffmpeg: str, order: tuple[int, int] = (0, 1)):
     fbytes = lw * lh * 3
     frames = []
-    for stream_idx in (0, 1):
+    for stream_idx in order:
         p = subprocess.run(
             [
                 ffmpeg,
@@ -896,7 +906,7 @@ def inspect_sphere(
         for ti, ts in enumerate(sample_times):
             fi = int(np.clip(round(ts * fps), 0, n_frames - 1))
             if dual_track:
-                f0, f1 = _read_dual_track_pair(input_path, ts, lw, lh, ffmpeg)
+                f0, f1 = _read_dual_track_pair(input_path, ts, lw, lh, ffmpeg, dual_track_order(meta.camera))
                 if f0 is None or f1 is None:
                     continue
             else:
@@ -1078,7 +1088,7 @@ def reframe_clip(
                     stdout=subprocess.PIPE,
                 )
 
-            p0, p1 = mk_pipe(0), mk_pipe(1)
+            p0, p1 = (mk_pipe(k) for k in dual_track_order(meta.camera))
             fbytes = lw * lh * 3
             try:
                 for k, fi in enumerate(frame_indices):
