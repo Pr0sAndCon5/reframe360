@@ -91,6 +91,7 @@ def compute_flowstate_slerp(
     bike_fixed: bool = False,
     vib_cutoff_hz: float = 2.0,
     shake_sigma_s: float = 0.25,
+    imu_offset_s: float = 0.0,
 ) -> dict[str, Any]:
     """1000 Hz orientation solver with hardware exposure sync and centrifugal-gated horizon lock."""
     if len(meta.imu_ts_abs) < 20 or not lock_horizon:
@@ -110,7 +111,8 @@ def compute_flowstate_slerp(
             "omega_mag": np.zeros(2),
         }
 
-    ts = meta.imu_ts_abs
+    # imu_offset_s shifts the IMU clock against the frame exposure clock (+ = IMU later).
+    ts = meta.imu_ts_abs + imu_offset_s
     acc = meta.imu_accel
     gyr = meta.imu_gyro.copy()
     ng = len(ts)
@@ -822,7 +824,18 @@ def eval_keyframes(
 MODES = ("world", "follow", "bike")
 
 
-def _flowstate_for_mode(meta, fps, n_frames, mode: str, yaw_smooth: float, no_stab: bool) -> dict[str, Any]:
+# Measured IMU-vs-video offsets per camera (ms, + = IMU later). X4: provisional,
+# measured on one firmware v1.9.21 recording by minimizing background wobble.
+DEFAULT_IMU_OFFSET_MS = {"Insta360 X4": -160.0}
+
+
+def default_imu_offset_ms(camera: str) -> float:
+    return DEFAULT_IMU_OFFSET_MS.get(camera.strip(), 0.0)
+
+
+def _flowstate_for_mode(
+    meta, fps, n_frames, mode: str, yaw_smooth: float, no_stab: bool, imu_offset_ms: float | None = None
+) -> dict[str, Any]:
     """world: horizon locked, heading locked. follow: horizon locked, heading glides
     with the camera. bike: view fixed to the vehicle (horizon tilts with lean), with
     the mount tilt corrected and fast shake removed."""
@@ -835,6 +848,7 @@ def _flowstate_for_mode(meta, fps, n_frames, mode: str, yaw_smooth: float, no_st
         lock_horizon=not no_stab,
         yaw_follow_sigma=yaw_smooth if mode == "follow" else 0.0,
         bike_fixed=mode == "bike",
+        imu_offset_s=(default_imu_offset_ms(meta.camera) if imu_offset_ms is None else imu_offset_ms) / 1000.0,
     )
 
 
@@ -851,10 +865,11 @@ def inspect_sphere(
     yaw_smooth: float = 1.2,
     lut_path: str | None = None,
     no_stab: bool = False,
+    imu_offset_ms: float | None = None,
 ) -> dict[str, Any]:
     """Render a horizon-locked equirectangular contact sheet with yaw/pitch grid and optional crop overlay."""
     meta, fps, n_frames, lw, lh, dual_track = open_insta360_reader(input_path)
-    fs = _flowstate_for_mode(meta, fps, n_frames, mode, yaw_smooth, no_stab)
+    fs = _flowstate_for_mode(meta, fps, n_frames, mode, yaw_smooth, no_stab, imu_offset_ms)
     lut = CubeLUT(lut_path) if lut_path else None
     kfs = load_keyframes(keyframes) if keyframes else None
     dur = n_frames / fps
@@ -946,12 +961,13 @@ def reframe_clip(
     smooth_pan: float = 0.35,
     no_rs: bool = False,
     no_stab: bool = False,
+    imu_offset_ms: float | None = None,
 ) -> dict[str, Any]:
     """Render a FlowState-stabilized, keyframed rectilinear 16:9 or 9:16 MP4 directly from raw dual-fisheye."""
     ffmpeg = find_binary("ffmpeg", "FFMPEG")
     kfs = load_keyframes(keyframes)
     meta, fps, n_frames, lw, lh, dual_track = open_insta360_reader(input_path)
-    fs = _flowstate_for_mode(meta, fps, n_frames, mode, yaw_smooth, no_stab)
+    fs = _flowstate_for_mode(meta, fps, n_frames, mode, yaw_smooth, no_stab, imu_offset_ms)
     lut = CubeLUT(lut_path) if lut_path else None
 
     t0 = start if start is not None else float(kfs[0]["t"])

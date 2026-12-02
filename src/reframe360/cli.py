@@ -37,6 +37,7 @@ def main(argv: list[str] | None = None) -> None:
     p1.add_argument("--yaw-smooth", type=float, default=1.2)
     p1.add_argument("--lut", type=str, default=None, help="Optional .cube 3D LUT path")
     p1.add_argument("--no-stab", action="store_true")
+    p1.add_argument("--imu-offset-ms", type=float, default=None, help="IMU-vs-video offset in ms (+ = IMU later); default per camera (X4: -160)")
 
     p2 = sub.add_parser("reframe", help="Render stabilized rectilinear 16:9 or 9:16 MP4")
     p2.add_argument("input")
@@ -56,6 +57,7 @@ def main(argv: list[str] | None = None) -> None:
     p2.add_argument("--smooth-pan", type=float, default=0.35, help="Gaussian smoothing (s) for 3+ keyframes")
     p2.add_argument("--no-rs", action="store_true", help="Disable per-row rolling shutter compensation")
     p2.add_argument("--no-stab", action="store_true")
+    p2.add_argument("--imu-offset-ms", type=float, default=None, help="IMU-vs-video offset in ms (+ = IMU later); default per camera (X4: -160)")
 
     p3 = sub.add_parser("export-resolve", help="Export DaVinci Resolve Fusion .setting macro")
     p3.add_argument("keyframes", help="JSON array or file path")
@@ -89,6 +91,7 @@ def main(argv: list[str] | None = None) -> None:
             yaw_smooth=args.yaw_smooth,
             lut_path=args.lut,
             no_stab=args.no_stab,
+            imu_offset_ms=args.imu_offset_ms,
         )
         print(f"Wrote {res['output']} ({res['duration_s']:.1f}s, {res['views']} views, mode={res['mode']})")
     elif args.cmd == "reframe":
@@ -110,6 +113,7 @@ def main(argv: list[str] | None = None) -> None:
             smooth_pan=args.smooth_pan,
             no_rs=args.no_rs,
             no_stab=args.no_stab,
+            imu_offset_ms=args.imu_offset_ms,
         )
         print(
             f"Rendered {res['output']} ({res['frames']} frames, {res['width']}x{res['height']} "

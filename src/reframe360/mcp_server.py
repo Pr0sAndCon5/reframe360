@@ -94,6 +94,7 @@ TOOLS: list[dict[str, Any]] = [
                 "yaw_smooth": {"type": "number", "description": "Yaw-follow smoothing sigma in seconds (default 1.2)."},
                 "lut_path": {"type": "string", "description": "Optional .cube 3D LUT file path."},
                 "no_stab": {"type": "boolean", "description": "Disable IMU horizon stabilization."},
+                "imu_offset_ms": {"type": "number", "description": "IMU-vs-video clock offset in ms (+ = IMU later). Omit for the per-camera default (X4: -160)."},
                 "return_image": {
                     "type": "boolean",
                     "description": "Return the contact sheet inline as a base64 JPEG image content block (default true).",
@@ -132,6 +133,7 @@ TOOLS: list[dict[str, Any]] = [
                 "smooth_pan": {"type": "number", "description": "Gaussian smoothing in seconds for 3+ keyframes (default 0.35)."},
                 "no_rs": {"type": "boolean", "description": "Disable 8-band vertical rolling shutter compensation."},
                 "no_stab": {"type": "boolean", "description": "Disable IMU horizon stabilization."},
+                "imu_offset_ms": {"type": "number", "description": "IMU-vs-video clock offset in ms (+ = IMU later). Omit for the per-camera default (X4: -160)."},
             },
             "required": ["input_path", "output_path", "keyframes"],
         },
@@ -220,6 +222,7 @@ def handle_tool_call(name: str, args: dict[str, Any]) -> dict[str, Any]:
                 yaw_smooth=float(args.get("yaw_smooth", 1.2)),
                 lut_path=args.get("lut_path"),
                 no_stab=bool(args.get("no_stab", False)),
+                imu_offset_ms=(float(args["imu_offset_ms"]) if args.get("imu_offset_ms") is not None else None),
             )
             content: list[dict[str, Any]] = [{"type": "text", "text": json.dumps(res, indent=2)}]
             if return_image:
@@ -245,6 +248,7 @@ def handle_tool_call(name: str, args: dict[str, Any]) -> dict[str, Any]:
                 smooth_pan=float(args.get("smooth_pan", 0.35)),
                 no_rs=bool(args.get("no_rs", False)),
                 no_stab=bool(args.get("no_stab", False)),
+                imu_offset_ms=(float(args["imu_offset_ms"]) if args.get("imu_offset_ms") is not None else None),
             )
             return {"content": [{"type": "text", "text": json.dumps(res, indent=2)}]}
 
