@@ -206,3 +206,20 @@ def test_dual_track_order_per_camera():
 
     assert dual_track_order("Insta360 X4") == (1, 0)
     assert dual_track_order("Insta360 X5") == (0, 1)
+
+
+def test_x4_focal_scale_moves_seam_outward_only_for_x4():
+    # The X4 correction pushes the 90 deg seam ray 8% further from the lens center; other layouts are untouched.
+    import copy
+
+    from reframe360.core import mei_project
+    from reframe360.insta360_meta import parse_mei_offset
+
+    def r90(L):
+        u, v, _, _ = mei_project(np.array([1.0]), np.array([0.0]), np.array([0.0]), L, 10**6, 10**6)
+        return float(np.hypot(u[0] - L.cx, v[0] - L.cy))
+
+    x4 = parse_mei_offset(X4_MEI, 832, 832)[0]
+    other = copy.deepcopy(x4)
+    other.ref_w = 12000.0
+    assert np.isclose(r90(x4) / r90(other), 1.08, rtol=1e-4)

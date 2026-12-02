@@ -41,9 +41,23 @@ def load_keyframes(keyframes: list[dict[str, Any]] | str) -> list[dict[str, Any]
         return json.load(f)
 
 
+# Per-layout corrections keyed by the calibration reference size (ref_w, ref_h).
+# X4 (16000 x 6000): the factory focal length lands the 90 deg seam ~8% too close to the lens
+# center, which drops a strip of the scene at the seam. 1.08 was measured from seam agreement
+# (edge correlation across the lens overlap) on two rides, peaking at 1.08 on both. The X4 image
+# circle also runs to the tile edge, so more of the rim is usable.
+FOCAL_SCALE_BY_REF = {(16000, 6000): 1.08}
+R_MAX_FRAC_BY_REF = {(16000, 6000): 0.499}
+R_MAX_FRAC = 0.486
+
+
+def _ref_key(L: MEILens) -> tuple[int, int]:
+    return (int(round(L.ref_w)), int(round(L.ref_h)))
+
+
 def mei_project(Xl, Yl, Zl, L: MEILens, lens_w: int, lens_h: int):
     crop_dst = 7680.0 if abs(L.ref_h - 7744.0) < 5 else L.ref_h
-    f_corr = L.ref_h / crop_dst
+    f_corr = L.ref_h / crop_dst * FOCAL_SCALE_BY_REF.get(_ref_key(L), 1.0)
     fx, fy = L.fx * f_corr, L.fy * f_corr
     cx, cy = L.cx, L.cy
 
@@ -65,7 +79,7 @@ def mei_project(Xl, Yl, Zl, L: MEILens, lens_w: int, lens_h: int):
     u = fx * xd + cx
     v = fy * yd + cy
     r_px = np.sqrt((u - cx) ** 2 + (v - cy) ** 2)
-    r_max = min(lens_w, lens_h) * 0.486
+    r_max = min(lens_w, lens_h) * R_MAX_FRAC_BY_REF.get(_ref_key(L), R_MAX_FRAC)
     valid = valid & (u >= 1) & (u < lens_w - 2) & (v >= 1) & (v < lens_h - 2) & (r_px < r_max)
     return u.astype(np.float32), v.astype(np.float32), valid, theta_deg.astype(np.float32)
 
