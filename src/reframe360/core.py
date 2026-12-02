@@ -13,6 +13,7 @@ import cv2
 import numpy as np
 from scipy.interpolate import PchipInterpolator
 from scipy.ndimage import gaussian_filter1d
+from scipy.signal import butter, sosfiltfilt
 from scipy.spatial.transform import Rotation, Slerp
 
 from .insta360_meta import Insta360ClipMeta, MEILens, load_meta
@@ -87,6 +88,9 @@ def compute_flowstate_slerp(
     n_frames: int,
     lock_horizon: bool = True,
     yaw_follow_sigma: float = 0.0,
+    bike_fixed: bool = False,
+    vib_cutoff_hz: float = 2.0,
+    shake_sigma_s: float = 0.25,
 ) -> dict[str, Any]:
     """1000 Hz orientation solver with hardware exposure sync and centrifugal-gated horizon lock."""
     if len(meta.imu_ts_abs) < 20 or not lock_horizon:
@@ -139,13 +143,100 @@ def compute_flowstate_slerp(
             qx, qy, qz, qw = nx * invn, ny * invn, nz * invn, nw * invn
         quats[i] = (qx, qy, qz, qw)
 
-    # Step 2: Centrifugal-gated zero-phase gravity estimation in raw_world frame
+    # Vehicle mounts (motorcycles, cars) shake the camera hard: raw |a| can sit at
+    # 5-10 g and |w| at ~50 deg/s while riding, so a raw "|a| ~ 1 g" gravity gate
+    # never passes and gyro drift goes uncorrected. Gate and estimate on a
+    # zero-phase low-passed copy instead; real body motion is well below 2 Hz.
+    imu_hz = 1.0 / max(float(np.median(np.diff(ts))), 1e-4)
+    acc_lp = _lowpass(acc, imu_hz, vib_cutoff_hz)
+    gyr_lp = _lowpass(gyr, imu_hz, vib_cutoff_hz)
+    acc_lp_norm = np.linalg.norm(acc_lp, axis=1)
+    gyr_lp_norm = np.linalg.norm(gyr_lp, axis=1)
+
     sub = slice(None, None, 20)
     ts_sub = ts[sub]
+
+    if bike_fixed:
+        q_level = _bike_fixed_orientation(ts, quats, acc, acc_lp, shake_sigma_s)
+    else:
+        q_level = _world_level_orientation(ts, quats, acc_lp[sub], acc_lp_norm[sub], gyr_lp_norm[sub], sub)
+
+    # Zero initial heading yaw so yaw=0 corresponds to camera front at clip start
+    t_ref = meta.exp0_ts_abs[0] if len(meta.exp0_ts_abs) > 0 else ts[0]
+    ref_idx = int(np.clip(np.searchsorted(ts, t_ref), 0, ng - 1))
+    R0 = Rotation.from_quat(q_level[ref_idx]).as_matrix()
+    fwd0 = R0[:, 2]
+    yaw0 = math.atan2(fwd0[0], fwd0[2])
+    q_yaw0 = Rotation.from_euler("Y", -yaw0, degrees=False).as_quat()
+    q_level = _qmul(np.broadcast_to(q_yaw0, q_level.shape), q_level)
+
+    # Optional smooth yaw-follow mode: let virtual world gently follow physical heading
+    if yaw_follow_sigma > 0.0 and not bike_fixed:
+        R_lvl_sub = Rotation.from_quat(q_level[sub]).as_matrix()
+        fwd = R_lvl_sub[:, :, 2]
+        yaw_cam = np.unwrap(np.arctan2(fwd[:, 0], fwd[:, 2]))
+        dt_sub = float(np.median(np.diff(ts_sub))) if len(ts_sub) > 1 else 0.02
+        yaw_sm = gaussian_filter1d(yaw_cam, max(1.0, yaw_follow_sigma / max(dt_sub, 1e-4)), mode="nearest")
+        yaw_full = np.interp(ts, ts_sub, yaw_sm)
+        half = -0.5 * yaw_full
+        q_yfollow = np.stack([np.zeros_like(half), np.sin(half), np.zeros_like(half), np.cos(half)], axis=-1)
+        q_level = _qmul(q_yfollow, q_level)
+    return _finish_flowstate(meta, fps, n_frames, ts, q_level, gyr_norm)
+
+
+def _lowpass(x: np.ndarray, fs_hz: float, cutoff_hz: float) -> np.ndarray:
+    """Zero-phase 4th-order Butterworth low-pass along axis 0."""
+    if cutoff_hz <= 0 or len(x) < 64:
+        return x
+    sos = butter(4, min(cutoff_hz / (0.5 * fs_hz), 0.99), btype="low", output="sos")
+    return sosfiltfilt(sos, x, axis=0)
+
+
+def _qmul(a, b):
+    ax, ay, az, aw = a[:, 0], a[:, 1], a[:, 2], a[:, 3]
+    bx, by, bz, bw = b[:, 0], b[:, 1], b[:, 2], b[:, 3]
+    return np.stack(
+        [
+            aw * bx + ax * bw + ay * bz - az * by,
+            aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw,
+            aw * bw - ax * bx - ay * by - az * bz,
+        ],
+        axis=-1,
+    )
+
+
+def _bike_fixed_orientation(ts, quats, acc, acc_lp, shake_sigma_s: float) -> np.ndarray:
+    """View rigidly attached to the vehicle: one fixed mount-tilt correction, plus
+    removal of fast camera shake. The horizon tilts with the vehicle (lean in corners).
+
+    The mount tilt comes from the mean low-passed accelerometer direction while the
+    engine is running. On a motorcycle the felt acceleration in a coordinated turn
+    stays in the bike's own plane, so its long-run mean points along the bike's
+    vertical even through corners; braking and acceleration average out. Parked
+    samples are skipped when possible because a side stand leans the bike."""
+    vib = np.linalg.norm(acc - acc_lp, axis=1)
+    running = vib > 0.3
+    imu_hz = 1.0 / max(float(np.median(np.diff(ts))), 1e-4)
+    pick = running if np.count_nonzero(running) > 5.0 * imu_hz else np.ones(len(ts), dtype=bool)
+    g_cam = acc_lp[pick].mean(axis=0)
+    q_mount = Rotation.from_matrix(_rot_align_to_y(g_cam)).as_quat()
+
+    if shake_sigma_s > 0:
+        # Smoothed camera path; the view follows it, so only fast shake is removed.
+        q_s = gaussian_filter1d(quats, shake_sigma_s * imu_hz, axis=0, mode="nearest")
+        q_s /= np.linalg.norm(q_s, axis=1, keepdims=True)
+        q_s_inv = q_s * np.array([-1.0, -1.0, -1.0, 1.0])
+        delta = _qmul(q_s_inv, quats)
+    else:
+        delta = np.tile([0.0, 0.0, 0.0, 1.0], (len(ts), 1))
+    return _qmul(np.broadcast_to(q_mount, delta.shape), delta)
+
+
+def _world_level_orientation(ts, quats, acc_sub, an_sub, gn_sub, sub) -> np.ndarray:
+    """Horizon-locked: gyro orientation, levelled by gravity from calm samples."""
+    ts_sub = ts[sub]
     R_raw_sub = Rotation.from_quat(quats[sub]).as_matrix()
-    acc_sub = acc[sub]
-    an_sub = acc_norm[sub]
-    gn_sub = gyr_norm[sub]
 
     # Trust gravity only when |a| ~ 1g and angular velocity is modest
     w_g = np.exp(-((an_sub - 1.0) / 0.08) ** 2) * np.exp(-((gn_sub / np.deg2rad(35.0)) ** 2))
@@ -166,42 +257,10 @@ def compute_flowstate_slerp(
     q_corr_full = np.stack([np.interp(ts, ts_sub, q_corr_sub[:, k]) for k in range(4)], axis=-1)
     q_corr_full /= np.linalg.norm(q_corr_full, axis=1, keepdims=True)
 
-    def qmul(a, b):
-        ax, ay, az, aw = a[:, 0], a[:, 1], a[:, 2], a[:, 3]
-        bx, by, bz, bw = b[:, 0], b[:, 1], b[:, 2], b[:, 3]
-        return np.stack(
-            [
-                aw * bx + ax * bw + ay * bz - az * by,
-                aw * by - ax * bz + ay * bw + az * bx,
-                aw * bz + ax * by - ay * bx + az * bw,
-                aw * bw - ax * bx - ay * by - az * bz,
-            ],
-            axis=-1,
-        )
+    return _qmul(q_corr_full, quats)
 
-    q_level = qmul(q_corr_full, quats)
 
-    # Zero initial heading yaw so yaw=0 corresponds to camera front at clip start
-    t_ref = meta.exp0_ts_abs[0] if len(meta.exp0_ts_abs) > 0 else ts[0]
-    ref_idx = int(np.clip(np.searchsorted(ts, t_ref), 0, ng - 1))
-    R0 = Rotation.from_quat(q_level[ref_idx]).as_matrix()
-    fwd0 = R0[:, 2]
-    yaw0 = math.atan2(fwd0[0], fwd0[2])
-    q_yaw0 = Rotation.from_euler("Y", -yaw0, degrees=False).as_quat()
-    q_level = qmul(np.broadcast_to(q_yaw0, q_level.shape), q_level)
-
-    # Optional smooth yaw-follow mode: let virtual world gently follow physical heading
-    if yaw_follow_sigma > 0.0:
-        R_lvl_sub = Rotation.from_quat(q_level[sub]).as_matrix()
-        fwd = R_lvl_sub[:, :, 2]
-        yaw_cam = np.unwrap(np.arctan2(fwd[:, 0], fwd[:, 2]))
-        dt_sub = float(np.median(np.diff(ts_sub))) if len(ts_sub) > 1 else 0.02
-        yaw_sm = gaussian_filter1d(yaw_cam, max(1.0, yaw_follow_sigma / max(dt_sub, 1e-4)), mode="nearest")
-        yaw_full = np.interp(ts, ts_sub, yaw_sm)
-        half = -0.5 * yaw_full
-        q_yfollow = np.stack([np.zeros_like(half), np.sin(half), np.zeros_like(half), np.cos(half)], axis=-1)
-        q_level = qmul(q_yfollow, q_level)
-
+def _finish_flowstate(meta, fps, n_frames, ts, q_level, gyr_norm) -> dict[str, Any]:
     keep = np.concatenate([[True], np.diff(ts) > 0])
     slerp = Slerp(ts[keep], Rotation.from_quat(q_level[keep]))
 
@@ -760,6 +819,25 @@ def eval_keyframes(
     return tuple(PchipInterpolator(kt, arr)(tc) for arr in (yaws, pitches, rolls, fovs))
 
 
+MODES = ("world", "follow", "bike")
+
+
+def _flowstate_for_mode(meta, fps, n_frames, mode: str, yaw_smooth: float, no_stab: bool) -> dict[str, Any]:
+    """world: horizon locked, heading locked. follow: horizon locked, heading glides
+    with the camera. bike: view fixed to the vehicle (horizon tilts with lean), with
+    the mount tilt corrected and fast shake removed."""
+    if mode not in MODES:
+        raise ValueError(f"mode must be one of {MODES}, got {mode!r}")
+    return compute_flowstate_slerp(
+        meta,
+        fps,
+        n_frames,
+        lock_horizon=not no_stab,
+        yaw_follow_sigma=yaw_smooth if mode == "follow" else 0.0,
+        bike_fixed=mode == "bike",
+    )
+
+
 def inspect_sphere(
     input_path: str,
     output_path: str,
@@ -776,8 +854,7 @@ def inspect_sphere(
 ) -> dict[str, Any]:
     """Render a horizon-locked equirectangular contact sheet with yaw/pitch grid and optional crop overlay."""
     meta, fps, n_frames, lw, lh, dual_track = open_insta360_reader(input_path)
-    yaw_sm = yaw_smooth if mode == "follow" else 0.0
-    fs = compute_flowstate_slerp(meta, fps, n_frames, lock_horizon=not no_stab, yaw_follow_sigma=yaw_sm)
+    fs = _flowstate_for_mode(meta, fps, n_frames, mode, yaw_smooth, no_stab)
     lut = CubeLUT(lut_path) if lut_path else None
     kfs = load_keyframes(keyframes) if keyframes else None
     dur = n_frames / fps
@@ -874,8 +951,7 @@ def reframe_clip(
     ffmpeg = find_binary("ffmpeg", "FFMPEG")
     kfs = load_keyframes(keyframes)
     meta, fps, n_frames, lw, lh, dual_track = open_insta360_reader(input_path)
-    yaw_sm = yaw_smooth if mode == "follow" else 0.0
-    fs = compute_flowstate_slerp(meta, fps, n_frames, lock_horizon=not no_stab, yaw_follow_sigma=yaw_sm)
+    fs = _flowstate_for_mode(meta, fps, n_frames, mode, yaw_smooth, no_stab)
     lut = CubeLUT(lut_path) if lut_path else None
 
     t0 = start if start is not None else float(kfs[0]["t"])

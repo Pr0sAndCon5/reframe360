@@ -153,7 +153,12 @@ def parse_mei_offset(offset_str: str, lens_w: int, lens_h: int) -> list[MEILens]
         ref_w, ref_h = parts[s + 24], parts[s + 25]
         ltype = int(parts[s + 26])
 
-        cx_local = cx_s - (ref_h if li == 1 else 0.0)
+        # Each lens tile in the reference frame is (ref_w / 2) x ref_h; the recorded
+        # lens image is a centered ref_h x ref_h crop of it. On X5/X6 the tiles are
+        # square (ref_w == 2 * ref_h), so the side crop is zero; on the X4 they are
+        # 8000 x 6000, so it is 1000 reference pixels.
+        side_crop = (ref_w / 2.0 - ref_h) / 2.0
+        cx_local = cx_s - li * (ref_w / 2.0) - side_crop
         scale_x = lens_w / ref_h
         scale_y = lens_h / ref_h
 
@@ -208,7 +213,10 @@ def load_meta(path: str, lens_w: int = 1024, lens_h: int = 1024) -> Insta360Clip
     meta_bytes = recs[1][1]
     pb = _parse_pb_scalars(meta_bytes)
     camera = _detect_camera_name(meta_bytes)
-    m = re.search(rb"2_\d+\.\d+_[0-9._\-]+", meta_bytes)
+    # The X4 stores several offset strings (16, 34, 40 and 56 tokens); the MEI
+    # offset_v3 one is the longest, so don't just take the first match.
+    matches = list(re.finditer(rb"2_\d+\.\d+_[0-9._\-]+", meta_bytes))
+    m = max(matches, key=lambda mm: mm.group().count(b"_")) if matches else None
     if not m:
         raise ValueError("MEI offset_v3 string not found in metadata")
     offset_str = m.group().decode("ascii")

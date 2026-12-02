@@ -37,6 +37,12 @@ Instead of guessing yaw and pitch numbers blind, an agent calls `inspect_sphere`
 - **DaVinci Resolve Fusion export (`export_resolve_fusion`):** Writes a Resolve Fusion `.setting` macro (`SphereMap` → `Shape3D` → `Camera3D` → `Renderer3D` with `BezierSpline` keyframes) for GPU-accelerated finishing.
 - **0.1-second cut QC (`inspect_cuts`):** Generates 10 fps filmstrips (`-0.3s` to `+0.3s`) around cut boundaries and checks EBU R128 loudness (`ebur128`).
 
+## Fork notes: Insta360 X4 and vehicle mounts (`x4-moto` branch)
+
+- **X4 support:** picks the 56-token MEI `offset_v3` string (the X4 also stores shorter offset strings, and the first match was a 16-token one), and handles non-square lens tiles (X4: 8000 x 6000 per lens) when placing lens centers. No change for square-tile cameras. Reported upstream as [#1](https://github.com/joshp123/reframe360/issues/1).
+- **Vibration-proof leveling (`world`, `follow`):** the gravity gate and estimate use a 2 Hz zero-phase low-passed IMU, so engine vibration (raw |a| of 5 to 10 g on a motorcycle mount) no longer blocks horizon correction.
+- **`--mode bike`:** the view is fixed to the vehicle, so the horizon tilts as the bike leans, like a helmet or tank camera. The mount tilt is corrected once from the mean low-passed accelerometer direction while the engine runs, and fast camera shake (sigma 0.25 s) is removed. Use `world` or `follow` when the horizon should stay level and the bike should visibly lean.
+
 ## Requirements
 
 - Python 3.10+

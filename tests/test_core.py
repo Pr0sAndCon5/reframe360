@@ -131,3 +131,64 @@ if __name__ == "__main__":
     test_export_resolve_fusion()
     test_mcp_protocol_in_process_and_stdio()
     print("All reframe360 tests passed.")
+
+
+# --- X4 and vehicle-mount additions (x4-moto branch) ---
+
+# Real X4 offset_v3 values (firmware v1.9.21); 56 tokens, tiles 8000 x 6000.
+X4_MEI = (
+    "2_1.948170_4604.810_4604.470_3991.410_3002.470_0.184_0.597_89.968_0.000000_0.000000_0.000000"
+    "_0.68408024_-2.18392825_11.30251789_-22.39244270_0.00000000_-0.00347711_0.00521325_0.00690587"
+    "_-0.00428765_0.00685640_-0.01160221_0.01457566_-0.01776129_16000_6000_71"
+    "_1.948170_4558.820_4558.860_11983.400_3017.000_0.100_0.200_90.100_0.000000_0.000000_0.000000"
+    "_0.68_-2.18_11.30_-22.39_0.0_-0.0034_0.0052_0.0069_-0.0042_0.0068_-0.0116_0.0145_-0.0177_16000_6000_71"
+)
+
+
+def test_x4_lens_centers_land_mid_image():
+    from reframe360.insta360_meta import parse_mei_offset
+
+    lenses = parse_mei_offset(X4_MEI, 832, 832)
+    for L in lenses:
+        assert abs(L.cx - 416) < 10, L.cx
+        assert abs(L.cy - 416) < 10, L.cy
+
+
+def test_square_tiles_unchanged():
+    # X5/X6-style square tiles (ref_w == 2 * ref_h): lens 1 cx shifts by ref_h, lens 0 not at all.
+    from reframe360.insta360_meta import parse_mei_offset
+
+    sq = X4_MEI.replace("16000_6000", "12000_6000").replace("_3991.410_", "_2991.410_").replace("_11983.400_", "_8983.400_")
+    lenses = parse_mei_offset(sq, 832, 832)
+    scale = 832 / 6000
+    assert np.isclose(lenses[0].cx, 2991.41 * scale)
+    assert np.isclose(lenses[1].cx, (8983.4 - 6000) * scale)
+
+
+def test_bike_mode_levels_a_tilted_mount_despite_vibration():
+    from scipy.spatial.transform import Rotation
+
+    from reframe360.core import _bike_fixed_orientation, _lowpass, _rot_align_to_y
+
+    rng = np.random.default_rng(0)
+    n = 20000  # 20 s at 1 kHz
+    ts = np.arange(n) / 1000.0
+    tilt = Rotation.from_euler("XZ", [25.0, -12.0], degrees=True)
+    g_cam = tilt.apply([0.0, 1.0, 0.0])  # gravity seen by a tilted camera
+    acc = g_cam + rng.normal(0.0, 3.0, (n, 3))  # heavy engine vibration
+    acc_lp = _lowpass(acc, 1000.0, 2.0)
+    quats = np.tile([0.0, 0.0, 0.0, 1.0], (n, 1))
+    q = _bike_fixed_orientation(ts, quats, acc, acc_lp, shake_sigma_s=0.25)
+    levelled = Rotation.from_quat(q[n // 2]).apply(g_cam)
+    assert np.degrees(np.arccos(np.clip(levelled @ [0.0, 1.0, 0.0], -1, 1))) < 2.0
+    ref = Rotation.from_matrix(_rot_align_to_y(g_cam)).apply(g_cam)
+    assert np.allclose(ref, [0.0, 1.0, 0.0], atol=1e-6)
+
+
+def test_unknown_mode_rejected():
+    import pytest
+
+    from reframe360.core import _flowstate_for_mode
+
+    with pytest.raises(ValueError):
+        _flowstate_for_mode(None, 30.0, 10, "sideways", 1.2, False)
