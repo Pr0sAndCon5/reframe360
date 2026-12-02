@@ -192,3 +192,10 @@ def test_unknown_mode_rejected():
 
     with pytest.raises(ValueError):
         _flowstate_for_mode(None, 30.0, 10, "sideways", 1.2, False)
+
+
+def test_default_imu_offset_per_camera():
+    from reframe360.core import default_imu_offset_ms
+
+    assert default_imu_offset_ms("Insta360 X4") == -160.0
+    assert default_imu_offset_ms("Insta360 X6") == 0.0
