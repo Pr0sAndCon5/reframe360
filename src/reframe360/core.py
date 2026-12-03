@@ -467,7 +467,8 @@ def render_frame_flowstate(
 
     H, W = rays_world.shape[:2]
     lh, lw = f0.shape[:2]
-    n_bands = 8
+    # 32 bands: with 8, vehicle vibration left visible stair-step wobble in distant scenery (X4, 30.8 ms readout).
+    n_bands = RS_BANDS
     fracs = np.linspace(-0.5, 0.5, n_bands)
     imgs, valids, thetas = [], [], []
     for fimg, L, tb in zip((f0, f1), meta.lenses, (t0, t1)):
@@ -854,9 +855,11 @@ def eval_keyframes(
 MODES = ("world", "follow", "bike")
 
 
-# Measured IMU-vs-video offsets per camera (ms, + = IMU later). X4: provisional,
-# measured on one firmware v1.9.21 recording by minimizing background wobble.
-DEFAULT_IMU_OFFSET_MS = {"Insta360 X4": -160.0}
+# Measured IMU-vs-video offsets per camera (ms, + = IMU later). X4 (firmware v1.9.21): -167 ms,
+# minimizing tracked jitter of distant scenery with rolling-shutter correction on, on three rides
+# (previously -160, found with a coarser frame-shift metric).
+DEFAULT_IMU_OFFSET_MS = {"Insta360 X4": -167.0}
+RS_BANDS = 32
 
 
 def default_imu_offset_ms(camera: str) -> float:
