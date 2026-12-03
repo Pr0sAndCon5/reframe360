@@ -322,6 +322,7 @@ def blend_two_views(
     half_blend_deg: float = 3.5,
     gain_match: bool = True,
     multiband: bool = True,
+    blend_levels: int = 3,
 ):
     ov = valid0 & valid1
     diff = theta1 - theta0
@@ -345,7 +346,7 @@ def blend_two_views(
                 i1[:, :, c] = np.clip(i1[:, :, c] * g, 0, 255)
 
     if multiband and np.count_nonzero(ov) > 80:
-        levels = 3
+        levels = max(1, int(blend_levels))
         h, w = i0.shape[:2]
         ph, pw = (8 - h % 8) % 8, (8 - w % 8) % 8
         a = cv2.copyMakeBorder(i0, 0, ph, 0, pw, cv2.BORDER_REFLECT_101) if (ph or pw) else i0
@@ -400,6 +401,7 @@ def render_rays(
     half_blend_deg: float = 3.5,
     gain_match: bool = True,
     multiband: bool = True,
+    blend_levels: int = 3,
 ):
     H, W = rays_cam.shape[:2]
     lh, lw = f0.shape[:2]
@@ -422,6 +424,7 @@ def render_rays(
         half_blend_deg=half_blend_deg,
         gain_match=gain_match,
         multiband=multiband,
+        blend_levels=blend_levels,
     )
 
 
@@ -435,6 +438,7 @@ def render_frame_flowstate(
     half_blend_deg: float = 3.5,
     gain_match: bool = True,
     multiband: bool = True,
+    blend_levels: int = 3,
     rolling_shutter: bool = True,
 ):
     """Render frame fi using per-lens exposure timestamps and 8-band vertical rolling shutter correction."""
@@ -458,6 +462,7 @@ def render_frame_flowstate(
             half_blend_deg=half_blend_deg,
             gain_match=gain_match,
             multiband=multiband,
+            blend_levels=blend_levels,
         )
 
     H, W = rays_world.shape[:2]
@@ -503,6 +508,7 @@ def render_frame_flowstate(
         half_blend_deg=half_blend_deg,
         gain_match=gain_match,
         multiband=multiband,
+        blend_levels=blend_levels,
     )
 
 
@@ -986,6 +992,8 @@ def reframe_clip(
     no_rs: bool = False,
     no_stab: bool = False,
     imu_offset_ms: float | None = None,
+    seam_blend_deg: float = 3.5,
+    blend_levels: int = 3,
 ) -> dict[str, Any]:
     """Render a FlowState-stabilized, keyframed rectilinear 16:9 or 9:16 MP4 directly from raw dual-fisheye."""
     ffmpeg = find_binary("ffmpeg", "FFMPEG")
@@ -1065,9 +1073,10 @@ def reframe_clip(
                         int(fi),
                         fs,
                         meta,
-                        half_blend_deg=3.5,
+                        half_blend_deg=seam_blend_deg,
                         gain_match=True,
                         multiband=True,
+                        blend_levels=blend_levels,
                         rolling_shutter=not no_rs,
                     )
                     if grade == "ilog" or lut is not None:
@@ -1120,9 +1129,10 @@ def reframe_clip(
                         int(fi),
                         fs,
                         meta,
-                        half_blend_deg=3.5,
+                        half_blend_deg=seam_blend_deg,
                         gain_match=True,
                         multiband=True,
+                        blend_levels=blend_levels,
                         rolling_shutter=not no_rs,
                     )
                     if grade == "ilog" or lut is not None:

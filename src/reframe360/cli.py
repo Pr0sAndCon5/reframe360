@@ -58,6 +58,8 @@ def main(argv: list[str] | None = None) -> None:
     p2.add_argument("--no-rs", action="store_true", help="Disable per-row rolling shutter compensation")
     p2.add_argument("--no-stab", action="store_true")
     p2.add_argument("--imu-offset-ms", type=float, default=None, help="IMU-vs-video offset in ms (+ = IMU later); default per camera (X4: -160)")
+    p2.add_argument("--seam-blend-deg", type=float, default=3.5, help="Half-width (deg) of the lens-seam blend; wider hides the seam more")
+    p2.add_argument("--blend-levels", type=int, default=3, help="Laplacian pyramid levels for the seam blend; more spreads color/brightness differences wider")
 
     p3 = sub.add_parser("export-resolve", help="Export DaVinci Resolve Fusion .setting macro")
     p3.add_argument("keyframes", help="JSON array or file path")
@@ -114,6 +116,8 @@ def main(argv: list[str] | None = None) -> None:
             no_rs=args.no_rs,
             no_stab=args.no_stab,
             imu_offset_ms=args.imu_offset_ms,
+            seam_blend_deg=args.seam_blend_deg,
+            blend_levels=args.blend_levels,
         )
         print(
             f"Rendered {res['output']} ({res['frames']} frames, {res['width']}x{res['height']} "
