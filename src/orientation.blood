@@ -26,7 +26,7 @@ priv const GRAVITY_STEP_SECONDS: f64 = 0.1
 priv const GRAVITY_TOLERANCE_G: f64 = 0.08
 /// ... and the camera turns slower than about this.
 priv const GRAVITY_TURN_LIMIT: f64 = 0.61
-priv const GRAVITY_SMOOTHING_SECONDS: f64 = 4.0
+priv const GRAVITY_SMOOTHING_SECONDS: f64 = 15.0
 
 pub struct OrientationTrack {
     priv times: Vec<f64>
