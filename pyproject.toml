@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "reframe360"
-version = "0.2.0"
+version = "0.2.1"
 description = "MCP server and CLI for reframing raw Insta360 dual-fisheye 360° video with 1000 Hz IMU horizon lock and DaVinci Resolve Fusion export"
 readme = "README.md"
 license = { file = "LICENSE" }

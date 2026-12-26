@@ -260,7 +260,8 @@ def _world_level_orientation(ts, quats, acc_sub, an_sub, gn_sub, sub) -> np.ndar
         w_g = np.exp(-((an_sub - 1.0) / 0.25) ** 2) + 1e-3
 
     g_world = np.einsum("nij,nj->ni", R_raw_sub, acc_sub)
-    sig_g = min(200.0, max(15.0, len(ts_sub) * 0.25))
+    # 15 s (750 samples at 50 Hz): longer than a corner, whose felt gravity leans with the bike.
+    sig_g = min(750.0, max(15.0, len(ts_sub) * 0.25))
     num = np.stack([gaussian_filter1d(g_world[:, k] * w_g, sig_g, mode="nearest") for k in range(3)], axis=-1)
     den = np.maximum(gaussian_filter1d(w_g, sig_g, mode="nearest"), 1e-8)[:, None]
     g_smooth = num / den
@@ -855,10 +856,9 @@ def eval_keyframes(
 MODES = ("world", "follow", "bike")
 
 
-# Measured IMU-vs-video offsets per camera (ms, + = IMU later). X4 (firmware v1.9.21): -167 ms,
-# minimizing tracked jitter of distant scenery with rolling-shutter correction on, on three rides
-# (previously -160, found with a coarser frame-shift metric).
-DEFAULT_IMU_OFFSET_MS = {"Insta360 X4": -167.0}
+# Measured IMU-vs-video offsets per camera (ms, + = IMU later). The X4's old -167 ms was the 5 exposures
+# logged before the first video frame, which load_meta now skips.
+DEFAULT_IMU_OFFSET_MS: dict[str, float] = {}
 RS_BANDS = 32
 
 

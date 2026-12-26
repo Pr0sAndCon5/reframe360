@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> None:
     p1.add_argument("--yaw-smooth", type=float, default=1.2)
     p1.add_argument("--lut", type=str, default=None, help="Optional .cube 3D LUT path")
     p1.add_argument("--no-stab", action="store_true")
-    p1.add_argument("--imu-offset-ms", type=float, default=None, help="IMU-vs-video offset in ms (+ = IMU later); default per camera (X4: -160)")
+    p1.add_argument("--imu-offset-ms", type=float, default=None, help="IMU-vs-video offset in ms (+ = IMU later); default 0")
 
     p2 = sub.add_parser("reframe", help="Render stabilized rectilinear 16:9 or 9:16 MP4")
     p2.add_argument("input")
@@ -57,7 +57,7 @@ def main(argv: list[str] | None = None) -> None:
     p2.add_argument("--smooth-pan", type=float, default=0.35, help="Gaussian smoothing (s) for 3+ keyframes")
     p2.add_argument("--no-rs", action="store_true", help="Disable per-row rolling shutter compensation")
     p2.add_argument("--no-stab", action="store_true")
-    p2.add_argument("--imu-offset-ms", type=float, default=None, help="IMU-vs-video offset in ms (+ = IMU later); default per camera (X4: -160)")
+    p2.add_argument("--imu-offset-ms", type=float, default=None, help="IMU-vs-video offset in ms (+ = IMU later); default 0")
     p2.add_argument("--seam-blend-deg", type=float, default=3.5, help="Half-width (deg) of the lens-seam blend; wider hides the seam more")
     p2.add_argument("--blend-levels", type=int, default=3, help="Laplacian pyramid levels for the seam blend; more spreads color/brightness differences wider")
 

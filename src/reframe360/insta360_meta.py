@@ -278,6 +278,9 @@ def load_meta(path: str, lens_w: int = 1024, lens_h: int = 1024) -> Insta360Clip
         ne = len(eb) // 16
         edt = np.dtype([("ts", "<u8"), ("shutter", "<f8")])
         earr = np.frombuffer(eb[: ne * 16], dtype=edt)
+        # Exposures are logged from before the first video frame: 5 of them on an X4's first file,
+        # about 480 (16 s) on the continuation files of a long recording.
+        earr = earr[earr["ts"].astype(np.float64) / 1e6 + 0.001 >= first_frame_ts_abs]
         return earr["ts"].astype(np.float64) / 1e6, earr["shutter"].astype(np.float64)
 
     exp0_ts, exp0_sh = _read_exp(4)
